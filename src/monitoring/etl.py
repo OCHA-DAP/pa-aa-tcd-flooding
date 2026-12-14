@@ -1,3 +1,4 @@
+import time
 from datetime import date, timedelta
 
 import cdsapi
@@ -41,6 +42,7 @@ def get_glofas_forecast(
     issued_date,
     keep_local_copy=True,
     overwrite=False,
+    max_wait_minutes=None,
 ):
     container = stratus.get_container_client("projects", DATA_STAGE)
     if (
@@ -73,6 +75,7 @@ def get_glofas_forecast(
         forecast_request,
         forecast_blob_name,
         keep_local_copy=keep_local_copy,
+        max_wait_minutes=max_wait_minutes,
         prod_dev=DATA_STAGE,
         # Checked before the upload, so a rejected file never lands under
         # the forecast blob name
@@ -146,7 +149,10 @@ def fetch_latest_v4_forecast(station_name, coords, monitoring_date, **kwargs):
     it). Returns ``(issue_date, blob_name)``; ``kwargs`` go to
     get_glofas_forecast. Raises NoRecentForecastError if no issue is
     listed; a listed issue that EWDS has no data for falls back to the next
-    older one (see GLOFAS_FORECAST_MAX_TRIES)."""
+    older one (see GLOFAS_FORECAST_MAX_TRIES). A ``max_wait_minutes`` in
+    ``kwargs`` is one deadline for all the issues tried."""
+    max_wait = kwargs.get("max_wait_minutes")
+    started = time.monotonic()
     end = pd.Timestamp(monitoring_date).date()
     start = end - timedelta(days=GLOFAS_FORECAST_MAX_AGE_DAYS)
     issues = listed_v4_issues(start, end)
@@ -157,6 +163,14 @@ def fetch_latest_v4_forecast(station_name, coords, monitoring_date, **kwargs):
     for i, issue in enumerate(issues[:GLOFAS_FORECAST_MAX_TRIES]):
         blob_name = get_blob_name("forecast", station_name, issue)
         print(f"GloFAS v4 forecast: trying the {issue} issue")
+        if max_wait is not None:
+            remaining = max_wait - (time.monotonic() - started) / 60
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"no time left to try the {issue} issue (one "
+                    f"{max_wait:.0f} min deadline for all issues)"
+                )
+            kwargs["max_wait_minutes"] = remaining
         try:
             get_glofas_forecast(
                 blob_name, coords, pd.Timestamp(issue), **kwargs

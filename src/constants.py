@@ -95,6 +95,14 @@ GLOFAS_ENSEMBLE_MEMBERS = 50
 GLOFAS_FORECAST_MAX_AGE_DAYS = 7
 GLOFAS_FORECAST_MAX_TRIES = 2
 EWDS_NO_DATA_ERROR = "The job failed with: MultiAdaptorNoDataError"
+# Longest wait for EWDS to serve the forecast, shared by all the issues
+# tried; the request is then deleted on EWDS and the run fails. Added
+# 14 Dec 2026: with no cap, the 25 Nov 2026 run waited 18.5 h for a slow
+# queue (a normal night's check_forecasts takes 12-28 min, cluster start
+# included).
+EWDS_FORECAST_MAX_WAIT_MIN = float(
+    os.getenv("EWDS_FORECAST_MAX_WAIT_MIN", "60")
+)
 
 FRENCH_MONTHS = {
     "Jan": "jan.",

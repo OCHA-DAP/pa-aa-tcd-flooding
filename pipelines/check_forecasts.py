@@ -7,7 +7,7 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from src.datasources import glofas
-from src.constants import DATA_STAGE
+from src.constants import DATA_STAGE, EWDS_FORECAST_MAX_WAIT_MIN
 from src.monitoring import etl
 
 load_dotenv()
@@ -29,7 +29,11 @@ if __name__ == "__main__":
     # published a few days late; see src/constants.py). Fails the run if
     # there is none.
     forecast_issue, forecast_blob_name = etl.fetch_latest_v4_forecast(
-        station_name, coords, update_date, overwrite=overwrite
+        station_name,
+        coords,
+        update_date,
+        overwrite=overwrite,
+        max_wait_minutes=EWDS_FORECAST_MAX_WAIT_MIN,
     )
     print(f"Using the GloFAS v4 forecast issued {forecast_issue}")
 
