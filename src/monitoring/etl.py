@@ -100,8 +100,10 @@ class NoRecentForecastError(RuntimeError):
 def listed_v4_issues(start, end):
     """GloFAS v4 forecast issue dates EWDS lists from ``start`` to ``end``
     (dates, inclusive), newest first. Reads the dataset's constraints, one
-    call per series and month, without starting a download job."""
-    client = cdsapi.Client().client
+    call per series and month, without starting a download job. Retries
+    are bounded (20 tries, 60 s apart): the default client retries a 5xx
+    500 times, 120 s apart."""
+    client = cdsapi.Client(retry_max=20, sleep_max=60).client
     days = pd.date_range(start, end, freq="D")
     listed = set()
     for version, year, month in sorted(
@@ -165,6 +167,28 @@ def fetch_latest_v4_forecast(station_name, coords, monitoring_date, **kwargs):
             if last or not is_ewds_no_data(e):
                 raise
             print(f"WARNING: EWDS has no data for the {issue} issue: {e}")
+
+
+def delete_forecast_rows(monitoring_date, station_name):
+    """Delete the GloFAS forecast rows saved earlier for
+    ``monitoring_date``. A rerun can use a newer issue than the first run,
+    and the upsert only replaces the valid dates both issues share, so the
+    older issue's other rows would stay mixed in."""
+    engine = stratus.get_engine(stage=DATA_STAGE, write=True)
+    with engine.connect() as con:
+        result = con.execute(
+            text(
+                f"delete from {DB_SCHEMA}.{DB_TABLE} "
+                "where monitoring_date = :monitoring_date and src = :src"
+            ),
+            {
+                "monitoring_date": pd.Timestamp(monitoring_date).date(),
+                "src": f"glofas_forecast_{station_name}",
+            },
+        )
+        con.commit()
+    if result.rowcount:
+        print(f"Deleted {result.rowcount} earlier forecast rows")
 
 
 def forecast_issue_date(monitoring_date):
