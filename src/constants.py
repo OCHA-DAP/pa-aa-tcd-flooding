@@ -71,12 +71,15 @@ GLOFAS_WARNING_THRESH = 3500
 # it has no v4 issue for that day: the "v4" and v5 downloads of the 13 Dec
 # 2026 issue were byte-identical (checked 2026-12-14 at the Nigeria
 # station). EWDS says the v4 issues after 8 Dec 2026 will be added later,
-# with no date. etl.process_glofas therefore checks the GRIB's
-# generatingProcessIdentifier and rejects anything but v4. Observed values:
-# 41 = v4 (new-form forecast issues 2026-11-20 and 2026-12-08), 42 = v5. The
-# 2026-12-08 issue gave the same ensemble-mean values from the old and new
-# request forms.
+# with no date. etl.check_glofas_v4 therefore reads the
+# generatingProcessIdentifier of every GRIB message and rejects anything
+# but v4. ecCodes (grib2/localConcepts/hydro/configurationConcept.lisflood
+# .def) defines 40 = GloFAS v3.1, 41 = v4.0, 42 = v5.0; observed 41 on the
+# new-form forecast issues 2026-11-20 and 2026-12-08, 42 on v5. (Old-form
+# files carry 5: a legacy encoding, also rejected.) The 2026-12-08 issue
+# gave the same ensemble-mean values from the old and new request forms.
 GLOFAS_V4_PROCESS_ID = 41
+GLOFAS_ENSEMBLE_MEMBERS = 50
 
 FRENCH_MONTHS = {
     "Jan": "jan.",

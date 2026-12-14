@@ -1,4 +1,5 @@
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -12,13 +13,19 @@ def download_raw_cds_api_to_blob(
     blob_name: str,
     prod_dev: Literal["prod", "dev"] = "dev",
     keep_local_copy: bool = True,
+    validate: Callable[[Path], None] | None = None,
 ):
+    """Retrieve ``request`` from the CDS/EWDS API and upload it to blob.
+    ``validate``, if given, is called on the downloaded file before the
+    upload; if it raises, nothing is uploaded."""
     local_filepath = "temp" / Path(blob_name)
     if not local_filepath.parent.exists():
         os.makedirs(local_filepath.parent)
     c = cdsapi.Client()
     response = c.retrieve(dataset, request)
     response.download(local_filepath)
+    if validate is not None:
+        validate(local_filepath)
     with open(local_filepath, "rb") as file:
         stratus.upload_blob_data(file, blob_name, stage=prod_dev)
     if not keep_local_copy:

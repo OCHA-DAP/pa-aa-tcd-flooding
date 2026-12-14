@@ -7,6 +7,7 @@ from sqlalchemy import text
 from src import cds_utils
 from src.constants import (
     DATA_STAGE,
+    GLOFAS_ENSEMBLE_MEMBERS,
     GLOFAS_THRESH,
     GLOFAS_V4_PROCESS_ID,
     GLOFAS_WARNING_THRESH,
@@ -69,35 +70,86 @@ def get_glofas_forecast(
         forecast_blob_name,
         keep_local_copy=keep_local_copy,
         prod_dev=DATA_STAGE,
+        # Checked before the upload, so a rejected file never lands under
+        # the forecast blob name
+        validate=lambda path: check_glofas_v4(
+            path,
+            data_date=issued_date,
+            n_messages=GLOFAS_ENSEMBLE_MEMBERS * max_days,
+        ),
     )
 
 
-class GlofasVersionError(ValueError):
-    """The GRIB file holds a GloFAS version other than v4."""
+class GlofasFileError(ValueError):
+    """A downloaded GloFAS GRIB is not the file that was requested."""
+
+
+class GlofasVersionError(GlofasFileError):
+    """The GRIB holds GloFAS data other than v4 (see GLOFAS_V4_PROCESS_ID
+    in src/constants.py)."""
+
+    def __init__(self, message, process_ids):
+        super().__init__(message)
+        self.process_ids = process_ids
+
+
+def check_glofas_v4(path, data_date=None, n_messages=None):
+    """Raise unless every GRIB message in ``path`` is GloFAS v4.
+
+    Reads every message: cfgrib takes attributes from the first message
+    only, so a file mixing versions would pass a check on the opened
+    dataset. With ``data_date`` every message must carry that date, and
+    with ``n_messages`` the file must hold exactly that many messages.
+    """
+    # Imported here: only the GloFAS steps need libeccodes
+    import eccodes
+
+    process_ids, data_dates, count = set(), set(), 0
+    with open(path, "rb") as f:
+        while (handle := eccodes.codes_grib_new_from_file(f)) is not None:
+            try:
+                process_ids.add(
+                    eccodes.codes_get(handle, "generatingProcessIdentifier")
+                )
+                data_dates.add(eccodes.codes_get(handle, "dataDate"))
+                count += 1
+            finally:
+                eccodes.codes_release(handle)
+    if process_ids != {GLOFAS_V4_PROCESS_ID}:
+        raise GlofasVersionError(
+            f"{path}: GRIB generatingProcessIdentifier "
+            f"{sorted(process_ids)}, expected only {GLOFAS_V4_PROCESS_ID} "
+            "(GloFAS v4). The trigger thresholds are calibrated on v4.",
+            process_ids,
+        )
+    if data_date is not None:
+        expected = int(data_date.strftime("%Y%m%d"))
+        if data_dates != {expected}:
+            raise GlofasFileError(
+                f"{path}: GRIB dataDate {sorted(data_dates)}, "
+                f"expected {expected}"
+            )
+    if n_messages is not None and count != n_messages:
+        raise GlofasFileError(
+            f"{path}: {count} GRIB messages, expected {n_messages}"
+        )
 
 
 def process_glofas(blob_name, data_type, station_name):
+    # Also checked before upload; checked again for files read back here
+    check_glofas_v4(f"temp/{blob_name}")
     ds = xr.open_dataset(
         f"temp/{blob_name}",
         engine="cfgrib",
         decode_timedelta=True,
         backend_kwargs={
             "indexpath": "",
-            "read_keys": ["generatingProcessIdentifier"],
         },
     )
     # The discharge variable's GRIB name has changed between request forms
     # (dis24 in the old form, avg_dis in the current one), so take the
     # single data variable generically
     var_name = list(ds.data_vars)[0]
-    process_id = ds[var_name].attrs.get("GRIB_generatingProcessIdentifier")
-    if process_id != GLOFAS_V4_PROCESS_ID:
-        raise GlofasVersionError(
-            f"{blob_name}: GRIB generatingProcessIdentifier is {process_id}, "
-            f"not {GLOFAS_V4_PROCESS_ID} (GloFAS v4). The trigger thresholds "
-            "are calibrated on v4; see GLOFAS_V4_PROCESS_ID in "
-            "src/constants.py"
-        )
     # Take the ensemble mean if forecast
     if data_type == "glofas_forecast":
         ds = ds[var_name].mean(dim="number")

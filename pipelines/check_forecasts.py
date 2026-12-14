@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import datetime
 
 import ocha_stratus as stratus
@@ -51,3 +52,11 @@ if __name__ == "__main__":
         method=stratus.postgres_upsert,
     )
     print(f"{len(df_all)} rows saved to {etl.DB_SCHEMA}.{etl.DB_TABLE}!")
+
+    # With eccodes >= 2.47 (eccodeslib wheels), eccodes/cfgrib can segfault
+    # at interpreter teardown on Linux, turning a successful run into exit
+    # code 139 (seen in ds-aa-nga-flooding after the same upgrade). All work
+    # is done here, so skip teardown. Real failures above still raise and
+    # exit non-zero.
+    sys.stdout.flush()
+    os._exit(0)
