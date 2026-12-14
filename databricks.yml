@@ -84,8 +84,13 @@ variables:
   - pypi: { package: "ocha_stratus==0.1.4" }
   - pypi: { package: "ocha-relay @ git+https://github.com/OCHA-DAP/ocha-relay.git@v0.3.0" }
   - pypi: { package: "cdsapi==0.7.6" }
-  - pypi: { package: "cfgrib==0.9.14.0" }
-  - pypi: { package: "eccodes==2.42.0" }
+  # eccodes >= 2.47.0 as in requirements.txt: the GloFAS GRIBs from the
+  # current EWDS form (Dec 2026, GloFAS v5 release) use a local-section
+  # template 2.42 cannot read (KeyError 'gridType'). The 2.47 wheel's crypto
+  # library aborts on DBR ("FATAL FIPS SELFTEST FAILURE") unless
+  # run_task.py drops OPENSSL_FORCE_FIPS_MODE (same as ds-aa-nga-flooding#58).
+  - pypi: { package: "cfgrib==0.9.15.1" }
+  - pypi: { package: "eccodes==2.47.0" }
   - pypi: { package: "xarray==2025.6.1" }
   - pypi: { package: "rioxarray==0.19.0" }
   - pypi: { package: "netCDF4==1.6.5" }

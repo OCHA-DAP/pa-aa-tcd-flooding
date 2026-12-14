@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 # from aatoolbox import CodAB, GeoBoundingBox, create_custom_country_config
 #
@@ -64,6 +65,44 @@ LISTMONK_TEST_LIST_ID = 5  # "Tristan only"
 
 GLOFAS_THRESH = 4542
 GLOFAS_WARNING_THRESH = 3500
+
+# The thresholds are calibrated on GloFAS v4, so only v4 data may reach
+# them. GloFAS v5 is operational from the 9 Dec 2026 issue. EWDS (notice of
+# 14 Dec 2026) publishes the v4 forecasts as system_version version_4_0 for
+# issues up to 8 Dec 2026 and version_4_0_legacy for issues from 9 Dec
+# 2026, produced for 10 months after the v5 release. Before that notice, a
+# version_4_0 request for a later issue returned the v5 file (the 13 Dec
+# 2026 "v4" and v5 downloads at the Nigeria station were byte-identical), so
+# the version in the request is not trusted: etl.check_glofas_v4 reads the
+# generatingProcessIdentifier of every GRIB message and rejects anything
+# but v4. ecCodes (grib2/localConcepts/hydro/configurationConcept.lisflood
+# .def) defines 40 = GloFAS v3.1, 41 = v4.0, 42 = v5.0; observed 41 on the
+# version_4_0 issues 2026-11-20 and 2026-12-08 and the version_4_0_legacy
+# issue 2026-12-11, 42 on v5. (Old-form files carry 5: a legacy encoding,
+# also rejected.) The 2026-12-08 issue gave the same ensemble-mean values
+# from the old and new request forms.
+GLOFAS_V4_LEGACY_FROM = date(2026, 12, 9)
+GLOFAS_V4_PROCESS_ID = 41
+GLOFAS_ENSEMBLE_MEMBERS = 50
+# EWDS publishes the version_4_0_legacy issues a few days late (on 14 Dec
+# 2026 the newest was the 11 Dec issue, while v5 had 14 Dec). The run
+# therefore uses the newest v4 issue EWDS lists (dataset constraints, no
+# download job) at most GLOFAS_FORECAST_MAX_AGE_DAYS before the monitoring
+# date, with lead times counted from that issue (decided 14 Dec 2026); past
+# that age the run fails. A listed issue whose download fails with
+# EWDS_NO_DATA_ERROR (listed but not retrievable) falls back to the next
+# older listed issue, up to GLOFAS_FORECAST_MAX_TRIES issues in all.
+GLOFAS_FORECAST_MAX_AGE_DAYS = 7
+GLOFAS_FORECAST_MAX_TRIES = 2
+EWDS_NO_DATA_ERROR = "The job failed with: MultiAdaptorNoDataError"
+# Longest wait for EWDS to serve the forecast, shared by all the issues
+# tried; the request is then deleted on EWDS and the run fails. Added
+# 14 Dec 2026: with no cap, the 25 Nov 2026 run waited 18.5 h for a slow
+# queue (a normal night's check_forecasts takes 12-28 min, cluster start
+# included).
+EWDS_FORECAST_MAX_WAIT_MIN = float(
+    os.getenv("EWDS_FORECAST_MAX_WAIT_MIN", "60")
+)
 
 FRENCH_MONTHS = {
     "Jan": "jan.",

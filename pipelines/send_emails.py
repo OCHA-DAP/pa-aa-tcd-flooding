@@ -99,6 +99,7 @@ if __name__ == "__main__":
             template = environment.get_template(f"{email_type}.html")
             html_str = template.render(
                 pub_date=monitoring_date,
+                forecast_date=etl.forecast_issue_date(monitoring_date),
                 chart_url=chart_url,
                 trigger_status=trigger_status_for_email,
             )

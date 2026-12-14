@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import datetime
 
 import ocha_stratus as stratus
@@ -6,7 +7,7 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from src.datasources import glofas
-from src.constants import DATA_STAGE
+from src.constants import DATA_STAGE, EWDS_FORECAST_MAX_WAIT_MIN
 from src.monitoring import etl
 
 load_dotenv()
@@ -22,14 +23,19 @@ if __name__ == "__main__":
     overwrite = True
 
     coords = glofas.get_coords(station_name)
-    forecast_blob_name = etl.get_blob_name(
-        "forecast", station_name, update_date
-    )
 
-    # --- 1. Saving raw GloFAS data...
-    etl.get_glofas_forecast(
-        forecast_blob_name, coords, update_date, overwrite=overwrite
+    # --- 1. Saving raw GloFAS data: the newest v4 issue EWDS lists, at
+    # most GLOFAS_FORECAST_MAX_AGE_DAYS old (the legacy v4 series is
+    # published a few days late; see src/constants.py). Fails the run if
+    # there is none.
+    forecast_issue, forecast_blob_name = etl.fetch_latest_v4_forecast(
+        station_name,
+        coords,
+        update_date,
+        overwrite=overwrite,
+        max_wait_minutes=EWDS_FORECAST_MAX_WAIT_MIN,
     )
+    print(f"Using the GloFAS v4 forecast issued {forecast_issue}")
 
     # --- 2. Get the Glofas dataframe...
     df_forecast = etl.process_glofas(
@@ -51,3 +57,11 @@ if __name__ == "__main__":
         method=stratus.postgres_upsert,
     )
     print(f"{len(df_all)} rows saved to {etl.DB_SCHEMA}.{etl.DB_TABLE}!")
+
+    # With eccodes >= 2.47 (eccodeslib wheels), eccodes/cfgrib can segfault
+    # at interpreter teardown on Linux, turning a successful run into exit
+    # code 139 (seen in ds-aa-nga-flooding after the same upgrade). All work
+    # is done here, so skip teardown. Real failures above still raise and
+    # exit non-zero.
+    sys.stdout.flush()
+    os._exit(0)
