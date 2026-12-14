@@ -41,8 +41,6 @@ if __name__ == "__main__":
     # --- 3. Combine and save to database...
     df_all = pd.concat([df_forecast])
     df_all["monitoring_date"] = update_date
-    # A rerun may use a newer issue: drop the earlier run's forecast rows
-    etl.delete_forecast_rows(update_date, station_name)
     print("Dataframe to be saved to database:")
     print(df_all)
     engine = stratus.get_engine(stage=DATA_STAGE, write=True)
