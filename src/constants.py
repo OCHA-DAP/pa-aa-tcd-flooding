@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 # from aatoolbox import CodAB, GeoBoundingBox, create_custom_country_config
 #
@@ -66,18 +67,21 @@ GLOFAS_THRESH = 4542
 GLOFAS_WARNING_THRESH = 3500
 
 # The thresholds are calibrated on GloFAS v4, so only v4 data may reach
-# them. Since the GloFAS v5 release (first v5 issue 9 Dec 2026), EWDS
-# returns the v5 file for a system_version=version_4_0 forecast request when
-# it has no v4 issue for that day: the "v4" and v5 downloads of the 13 Dec
-# 2026 issue were byte-identical (checked 2026-12-14 at the Nigeria
-# station). EWDS says the v4 issues after 8 Dec 2026 will be added later,
-# with no date. etl.check_glofas_v4 therefore reads the
+# them. GloFAS v5 is operational from the 9 Dec 2026 issue. EWDS (notice of
+# 14 Dec 2026) publishes the v4 forecasts as system_version version_4_0 for
+# issues up to 8 Dec 2026 and version_4_0_legacy for issues from 9 Dec
+# 2026, produced for 10 months after the v5 release. Before that notice, a
+# version_4_0 request for a later issue returned the v5 file (the 13 Dec
+# 2026 "v4" and v5 downloads at the Nigeria station were byte-identical), so
+# the version in the request is not trusted: etl.check_glofas_v4 reads the
 # generatingProcessIdentifier of every GRIB message and rejects anything
 # but v4. ecCodes (grib2/localConcepts/hydro/configurationConcept.lisflood
 # .def) defines 40 = GloFAS v3.1, 41 = v4.0, 42 = v5.0; observed 41 on the
-# new-form forecast issues 2026-11-20 and 2026-12-08, 42 on v5. (Old-form
-# files carry 5: a legacy encoding, also rejected.) The 2026-12-08 issue
-# gave the same ensemble-mean values from the old and new request forms.
+# version_4_0 issues 2026-11-20 and 2026-12-08 and the version_4_0_legacy
+# issue 2026-12-11, 42 on v5. (Old-form files carry 5: a legacy encoding,
+# also rejected.) The 2026-12-08 issue gave the same ensemble-mean values
+# from the old and new request forms.
+GLOFAS_V4_LEGACY_FROM = date(2026, 12, 9)
 GLOFAS_V4_PROCESS_ID = 41
 GLOFAS_ENSEMBLE_MEMBERS = 50
 
