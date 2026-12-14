@@ -1,5 +1,9 @@
+from datetime import date, timedelta
+
+import cdsapi
 import ocha_stratus as stratus
 import pandas as pd
+import requests
 import xarray as xr
 from dotenv import load_dotenv
 from sqlalchemy import text
@@ -7,7 +11,10 @@ from sqlalchemy import text
 from src import cds_utils
 from src.constants import (
     DATA_STAGE,
+    EWDS_NO_DATA_ERROR,
     GLOFAS_ENSEMBLE_MEMBERS,
+    GLOFAS_FORECAST_MAX_AGE_DAYS,
+    GLOFAS_FORECAST_MAX_TRIES,
     GLOFAS_THRESH,
     GLOFAS_V4_LEGACY_FROM,
     GLOFAS_V4_PROCESS_ID,
@@ -51,10 +58,7 @@ def get_glofas_forecast(
     # (see GLOFAS_V4_LEGACY_FROM in src/constants.py).
     forecast_request = {
         "system_version": [glofas_v4_system_version(issued_date)],
-        "forcing": ["ecmwf_ifs"],
-        "product_type": ["ensemble_perturbed_forecasts"],
-        "timespan": ["time_mean"],
-        "variable": ["average_river_discharge_in_the_last_24_hours"],
+        **FORECAST_FORM,
         "year": [str(issued_date.year)],
         "month": [str(issued_date.month).zfill(2)],
         "day": [str(issued_date.day).zfill(2)],
@@ -78,6 +82,97 @@ def get_glofas_forecast(
             n_messages=GLOFAS_ENSEMBLE_MEMBERS * max_days,
         ),
     )
+
+
+# Request keys shared by the forecast download and the availability lookup
+FORECAST_FORM = {
+    "forcing": ["ecmwf_ifs"],
+    "product_type": ["ensemble_perturbed_forecasts"],
+    "timespan": ["time_mean"],
+    "variable": ["average_river_discharge_in_the_last_24_hours"],
+}
+
+
+class NoRecentForecastError(RuntimeError):
+    """EWDS lists no GloFAS v4 forecast issue recent enough to use."""
+
+
+def listed_v4_issues(start, end):
+    """GloFAS v4 forecast issue dates EWDS lists from ``start`` to ``end``
+    (dates, inclusive), newest first. Reads the dataset's constraints, one
+    call per series and month, without starting a download job."""
+    client = cdsapi.Client().client
+    days = pd.date_range(start, end, freq="D")
+    listed = set()
+    for version, year, month in sorted(
+        {(glofas_v4_system_version(d), d.year, d.month) for d in days}
+    ):
+        available = client.apply_constraints(
+            "cems-glofas-forecast",
+            {
+                **FORECAST_FORM,
+                "system_version": [version],
+                "year": [str(year)],
+                "month": [f"{month:02d}"],
+            },
+        )
+        for day in available.get("day", []):
+            d = date(year, month, int(day))
+            # Only the days that belong to the series asked for
+            if glofas_v4_system_version(d) == version:
+                listed.add(d)
+    return sorted((d for d in listed if start <= d <= end), reverse=True)
+
+
+def is_ewds_no_data(exc):
+    """True if ``exc`` is the EWDS job failure for a request that matched
+    no data (see EWDS_NO_DATA_ERROR in src/constants.py)."""
+    if not isinstance(exc, requests.HTTPError):
+        return False
+    status = getattr(exc.response, "status_code", None) or 0
+    lines = str(exc).strip().splitlines()
+    return (
+        400 <= status < 500
+        and bool(lines)
+        and lines[-1].strip() == EWDS_NO_DATA_ERROR
+    )
+
+
+def fetch_latest_v4_forecast(station_name, coords, monitoring_date, **kwargs):
+    """Download the newest GloFAS v4 forecast issue EWDS lists at most
+    GLOFAS_FORECAST_MAX_AGE_DAYS before ``monitoring_date`` (never after
+    it). Returns ``(issue_date, blob_name)``; ``kwargs`` go to
+    get_glofas_forecast. Raises NoRecentForecastError if no issue is
+    listed; a listed issue that EWDS has no data for falls back to the next
+    older one (see GLOFAS_FORECAST_MAX_TRIES)."""
+    end = pd.Timestamp(monitoring_date).date()
+    start = end - timedelta(days=GLOFAS_FORECAST_MAX_AGE_DAYS)
+    issues = listed_v4_issues(start, end)
+    if not issues:
+        raise NoRecentForecastError(
+            f"EWDS lists no GloFAS v4 forecast issued from {start} to {end}"
+        )
+    for i, issue in enumerate(issues[:GLOFAS_FORECAST_MAX_TRIES]):
+        blob_name = get_blob_name("forecast", station_name, issue)
+        print(f"GloFAS v4 forecast: trying the {issue} issue")
+        try:
+            get_glofas_forecast(
+                blob_name, coords, pd.Timestamp(issue), **kwargs
+            )
+            return issue, blob_name
+        except Exception as e:
+            last = i == min(len(issues), GLOFAS_FORECAST_MAX_TRIES) - 1
+            if last or not is_ewds_no_data(e):
+                raise
+            print(f"WARNING: EWDS has no data for the {issue} issue: {e}")
+
+
+def forecast_issue_date(monitoring_date):
+    """Issue date (YYYY-MM-DD) of the GloFAS forecast saved for
+    ``monitoring_date``: the newest v4 issue, often a few days earlier."""
+    df = get_database_forecast(monitoring_date)
+    issued = df[df.src.str.contains("glofas_forecast")].issued_date.max()
+    return str(pd.Timestamp(issued).date())
 
 
 def glofas_v4_system_version(issued_date):

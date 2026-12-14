@@ -23,14 +23,15 @@ if __name__ == "__main__":
     overwrite = True
 
     coords = glofas.get_coords(station_name)
-    forecast_blob_name = etl.get_blob_name(
-        "forecast", station_name, update_date
-    )
 
-    # --- 1. Saving raw GloFAS data...
-    etl.get_glofas_forecast(
-        forecast_blob_name, coords, update_date, overwrite=overwrite
+    # --- 1. Saving raw GloFAS data: the newest v4 issue EWDS lists, at
+    # most GLOFAS_FORECAST_MAX_AGE_DAYS old (the legacy v4 series is
+    # published a few days late; see src/constants.py). Fails the run if
+    # there is none.
+    forecast_issue, forecast_blob_name = etl.fetch_latest_v4_forecast(
+        station_name, coords, update_date, overwrite=overwrite
     )
+    print(f"Using the GloFAS v4 forecast issued {forecast_issue}")
 
     # --- 2. Get the Glofas dataframe...
     df_forecast = etl.process_glofas(

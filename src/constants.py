@@ -84,6 +84,17 @@ GLOFAS_WARNING_THRESH = 3500
 GLOFAS_V4_LEGACY_FROM = date(2026, 12, 9)
 GLOFAS_V4_PROCESS_ID = 41
 GLOFAS_ENSEMBLE_MEMBERS = 50
+# EWDS publishes the version_4_0_legacy issues a few days late (on 14 Dec
+# 2026 the newest was the 11 Dec issue, while v5 had 14 Dec). The run
+# therefore uses the newest v4 issue EWDS lists (dataset constraints, no
+# download job) at most GLOFAS_FORECAST_MAX_AGE_DAYS before the monitoring
+# date, with lead times counted from that issue (decided 14 Dec 2026); past
+# that age the run fails. A listed issue whose download fails with
+# EWDS_NO_DATA_ERROR (listed but not retrievable) falls back to the next
+# older listed issue, up to GLOFAS_FORECAST_MAX_TRIES issues in all.
+GLOFAS_FORECAST_MAX_AGE_DAYS = 7
+GLOFAS_FORECAST_MAX_TRIES = 2
+EWDS_NO_DATA_ERROR = "The job failed with: MultiAdaptorNoDataError"
 
 FRENCH_MONTHS = {
     "Jan": "jan.",
