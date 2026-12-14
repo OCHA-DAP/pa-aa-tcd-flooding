@@ -8,6 +8,7 @@ from src import cds_utils
 from src.constants import (
     DATA_STAGE,
     GLOFAS_THRESH,
+    GLOFAS_V4_PROCESS_ID,
     GLOFAS_WARNING_THRESH,
     PROJECT_PREFIX,
 )
@@ -41,11 +42,18 @@ def get_glofas_forecast(
         return
     forecast_dataset = "cems-glofas-forecast"
     max_days = 14
+    # EWDS form since the GloFAS v5 release (Dec 2026): system_version is
+    # version_4_0 / version_5_0 ("operational" is gone), hydrological_model
+    # is gone, forcing and timespan are required, and the variable is
+    # renamed. Pinned to v4, but EWDS may still answer with v5 data:
+    # process_glofas checks the version in the file (see
+    # GLOFAS_V4_PROCESS_ID in src/constants.py).
     forecast_request = {
-        "system_version": ["operational"],
-        "hydrological_model": ["lisflood"],
+        "system_version": ["version_4_0"],
+        "forcing": ["ecmwf_ifs"],
         "product_type": ["ensemble_perturbed_forecasts"],
-        "variable": "river_discharge_in_the_last_24_hours",
+        "timespan": ["time_mean"],
+        "variable": ["average_river_discharge_in_the_last_24_hours"],
         "year": [str(issued_date.year)],
         "month": [str(issued_date.month).zfill(2)],
         "day": [str(issued_date.day).zfill(2)],
@@ -64,6 +72,10 @@ def get_glofas_forecast(
     )
 
 
+class GlofasVersionError(ValueError):
+    """The GRIB file holds a GloFAS version other than v4."""
+
+
 def process_glofas(blob_name, data_type, station_name):
     ds = xr.open_dataset(
         f"temp/{blob_name}",
@@ -71,11 +83,24 @@ def process_glofas(blob_name, data_type, station_name):
         decode_timedelta=True,
         backend_kwargs={
             "indexpath": "",
+            "read_keys": ["generatingProcessIdentifier"],
         },
     )
+    # The discharge variable's GRIB name has changed between request forms
+    # (dis24 in the old form, avg_dis in the current one), so take the
+    # single data variable generically
+    var_name = list(ds.data_vars)[0]
+    process_id = ds[var_name].attrs.get("GRIB_generatingProcessIdentifier")
+    if process_id != GLOFAS_V4_PROCESS_ID:
+        raise GlofasVersionError(
+            f"{blob_name}: GRIB generatingProcessIdentifier is {process_id}, "
+            f"not {GLOFAS_V4_PROCESS_ID} (GloFAS v4). The trigger thresholds "
+            "are calibrated on v4; see GLOFAS_V4_PROCESS_ID in "
+            "src/constants.py"
+        )
     # Take the ensemble mean if forecast
     if data_type == "glofas_forecast":
-        ds = ds["dis24"].mean(dim="number")
+        ds = ds[var_name].mean(dim="number")
     df = (
         # we are keeping the GloFAS convention as valid time being the next day
         # because this is how the historical analysis was done
@@ -85,7 +110,7 @@ def process_glofas(blob_name, data_type, station_name):
     )
     df["valid_date"] = pd.to_datetime(df["valid_time"])
     df["src"] = f"{data_type}_{station_name}"
-    df = df.rename(columns={"dis24": "value", "time": "issued_date"})
+    df = df.rename(columns={var_name: "value", "time": "issued_date"})
     return df[["issued_date", "valid_date", "value", "src"]]
 
 

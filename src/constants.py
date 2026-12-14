@@ -65,6 +65,19 @@ LISTMONK_TEST_LIST_ID = 5  # "Tristan only"
 GLOFAS_THRESH = 4542
 GLOFAS_WARNING_THRESH = 3500
 
+# The thresholds are calibrated on GloFAS v4, so only v4 data may reach
+# them. Since the GloFAS v5 release (first v5 issue 9 Dec 2026), EWDS
+# returns the v5 file for a system_version=version_4_0 forecast request when
+# it has no v4 issue for that day: the "v4" and v5 downloads of the 13 Dec
+# 2026 issue were byte-identical (checked 2026-12-14 at the Nigeria
+# station). EWDS says the v4 issues after 8 Dec 2026 will be added later,
+# with no date. etl.process_glofas therefore checks the GRIB's
+# generatingProcessIdentifier and rejects anything but v4. Observed values:
+# 41 = v4 (new-form forecast issues 2026-11-20 and 2026-12-08), 42 = v5. The
+# 2026-12-08 issue gave the same ensemble-mean values from the old and new
+# request forms.
+GLOFAS_V4_PROCESS_ID = 41
+
 FRENCH_MONTHS = {
     "Jan": "jan.",
     "Feb": "fév.",
